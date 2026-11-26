@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ..agent.planner import ShadowTraceAgent  # noqa: E402
-from ..config import IDSConfig  # noqa: E402
+from ..config import IDSConfig, REPORTS_DIR, ensure_dirs  # noqa: E402
 from ..data.loaders import load_dataset  # noqa: E402
 from ..evaluation.metrics import assert_reportable, comparison_table  # noqa: E402
 from ..ids.pipeline import HybridIDSPipeline  # noqa: E402
@@ -29,6 +29,12 @@ def _train(args: argparse.Namespace) -> None:
     evaluation = pipeline.train(loaded)
     if not args.no_save:
         pipeline.save()
+    ensure_dirs()
+    report_path = REPORTS_DIR / f"{loaded.dataset}_metrics.json"
+    report_path.write_text(
+        json.dumps({"reportable": bool(evaluation["is_real"]), **evaluation}, indent=2), encoding="utf-8"
+    )
+    print(f"Metrics saved to {report_path}")
     print(json.dumps(evaluation, indent=2))
     print(comparison_table(evaluation["models"]).to_string(index=False))
     if not evaluation["is_real"]:

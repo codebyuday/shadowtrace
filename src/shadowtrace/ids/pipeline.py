@@ -180,6 +180,8 @@ class HybridIDSPipeline:
             "dataset": self.loaded.dataset if self.loaded else "unknown",
             "source": self.loaded.source if self.loaded else "",
             "is_real": bool(self.loaded.is_real) if self.loaded else False,
+            "xgb_class_values": self.xgb.class_values_.tolist() if self.xgb.class_values_ is not None else [],
+            "meta_classes": self.fusion._meta_classes.tolist() if self.fusion._meta_classes is not None else [],
             "evaluation": self.evaluation,
         }
         (target / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -194,6 +196,9 @@ class HybridIDSPipeline:
                 setattr(self.config, key, value)
         self.xgb = XGBBranch(self.config)
         self.xgb.load(target / "xgb.json")
+        class_values = metadata.get("xgb_class_values") or metadata.get("meta_classes") or []
+        if class_values:
+            self.xgb.class_values_ = np.asarray(class_values, dtype=int)
         self.lstm = LSTMBranch(self.config, len(FEATURES))
         self.lstm.load(target)
         self.fusion = HybridFusion(self.config)

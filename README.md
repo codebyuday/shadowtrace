@@ -2,7 +2,7 @@
 
 Agentic OSINT investigation with a hybrid XGBoost + LSTM intrusion detection pipeline.
 
-**Status:** working end-to-end skeleton. Synthetic data is used for smoke tests only. **No real-data metrics exist yet** — train on UNSW-NB15 (first) or CICIDS2017 (later) before quoting any numbers in a resume, report, or interview.
+**Status:** working end-to-end system. Synthetic data is used for smoke tests only. **Real-data results are available in [docs/RESULTS.md](docs/RESULTS.md)** (UNSW-NB15); CICIDS2017 is not trained yet. Do not quote synthetic smoke-test numbers.
 
 ## What is actually implemented
 
