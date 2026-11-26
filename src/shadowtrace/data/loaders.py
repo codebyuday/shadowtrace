@@ -11,24 +11,25 @@ from ..config import RAW_DIR, SYNTHETIC_DIR
 from .schema import FEATURES, normalize_label, protocol_code
 from .synthetic import generate_synthetic_flows
 
-UNSW_COLUMNS: dict[str, str] = {
-    "duration": "dur",
-    "src_bytes": "sbytes",
-    "dst_bytes": "dbytes",
-    "src_packets": "Spkts",
-    "dst_packets": "Dpkts",
-    "src_port": "sport",
-    "dst_port": "dsport",
-    "protocol": "proto",
-    "src_ttl": "sttl",
-    "dst_ttl": "dttl",
-    "src_window": "swin",
-    "dst_window": "dwin",
-    "mean_pkt_size": "smeansz",
-    "flow_bytes_per_sec": "Sload",
-    "syn_count": "synack",
-    "ack_count": "ackdat",
-    "srcip": "srcip",
+# Native UNSW-NB15 distributions use different capitalisation and, in some
+# releases, shorter column names. Accept both. Flag counts are NOT available in
+# UNSW-NB15 (synack/ackdat are handshake RTTs), so they stay zero-filled.
+UNSW_COLUMNS: dict[str, list[str]] = {
+    "duration": ["dur"],
+    "src_bytes": ["sbytes"],
+    "dst_bytes": ["dbytes"],
+    "src_packets": ["Spkts", "spkts"],
+    "dst_packets": ["Dpkts", "dpkts"],
+    "src_port": ["sport"],
+    "dst_port": ["dsport"],
+    "protocol": ["proto", "Protocol"],
+    "src_ttl": ["sttl"],
+    "dst_ttl": ["dttl"],
+    "src_window": ["swin"],
+    "dst_window": ["dwin"],
+    "mean_pkt_size": ["smeansz", "smean"],
+    "flow_bytes_per_sec": ["Sload", "sload", "rate"],
+    "srcip": ["srcip", "Source IP"],
 }
 
 CICIDS_COLUMNS: dict[str, str] = {
@@ -69,20 +70,34 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return frame
 
 
-def _map_columns(frame: pd.DataFrame, mapping: dict[str, str], dataset: str, source: str) -> LoadedDataset:
+def _pick_column(frame: pd.DataFrame, names: list[str] | str) -> str | None:
+    candidates = [names] if isinstance(names, str) else names
+    for name in candidates:
+        if name in frame.columns:
+            return name
+    return None
+
+
+def _map_columns(frame: pd.DataFrame, mapping: dict, dataset: str, source: str) -> LoadedDataset:
     notes: list[str] = []
     out = pd.DataFrame(index=frame.index)
-    for canonical, native in mapping.items():
-        if native in frame.columns:
-            values = frame[native]
+    protocol_native: str | None = None
+    for canonical, aliases in mapping.items():
+        native = _pick_column(frame, aliases)
+        if native is not None:
+            out[canonical] = frame[native]
+            if canonical == "protocol":
+                protocol_native = native
+        elif canonical == "srcip":
+            out[canonical] = "unknown"
+            notes.append("source IP not present; falling back to stratified row split")
         else:
-            values = pd.Series(0.0, index=frame.index)
-            if canonical not in {"srcip", "src_ttl", "dst_ttl"}:
-                notes.append(f"{native} missing; filled with 0")
-        out[canonical] = values
+            out[canonical] = 0.0
+            if canonical not in {"src_ttl", "dst_ttl", "syn_count", "ack_count", "fin_count", "rst_count", "psh_count"}:
+                notes.append(f"{aliases[0] if isinstance(aliases, list) else aliases} missing; filled with 0")
 
     # Protocol names (UNSW) and numeric protocol IDs (CICIDS) both land here.
-    out["protocol"] = frame[mapping["protocol"]].map(protocol_code) if mapping["protocol"] in frame.columns else 0.0
+    out["protocol"] = frame[protocol_native].map(protocol_code) if protocol_native else 0.0
 
     if "flow_pkts_per_sec" not in mapping:
         duration = pd.to_numeric(out["duration"], errors="coerce").replace(0, np.nan)

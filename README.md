@@ -65,6 +65,8 @@ $env:PYTHONPATH = "src"
 
 The loader maps native columns to `FEATURES` in `data/schema.py`, normalises labels to the eight canonical classes, fills genuinely absent columns with zero, and records which columns were missing in `LoadedDataset.notes`. Review those notes before trusting a metric.
 
+Some UNSW-NB15 distributions use short column names (`spkts`, `dpkts`, `smean`, `label`) and omit source IP, ports, and TTL fields; both naming conventions are supported. UNSW-NB15 does not contain TCP flag counts (`synack`/`ackdat` are handshake RTTs, not counts), so those features are zero-filled for that dataset.
+
 **Reporting rule:** metrics are only reportable when `evaluation["is_real"]` is true. The CLI `--real-only` flag and `assert_reportable()` enforce this.
 
 ## Evaluation protocol
