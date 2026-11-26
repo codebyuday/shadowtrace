@@ -23,6 +23,7 @@ def class_sample_weights(labels: np.ndarray) -> np.ndarray:
 class XGBBranch:
     def __init__(self, config: IDSConfig) -> None:
         self.config = config
+        self.class_values_: np.ndarray | None = None
         self.model = XGBClassifier(
             n_estimators=config.xgb_rounds,
             max_depth=config.xgb_depth,
@@ -38,23 +39,31 @@ class XGBBranch:
         )
 
     def fit(self, x_train: np.ndarray, y_train: np.ndarray, x_val: np.ndarray, y_val: np.ndarray) -> "XGBBranch":
-        weights = class_sample_weights(y_train)
+        # XGBoost requires num_class to equal the number of distinct labels seen.
+        # Compact-map those labels, then expand predictions back to CLASSES.
+        self.class_values_ = np.unique(y_train)
+        mapping = {value: index for index, value in enumerate(self.class_values_)}
+        y_train_mapped = np.asarray([mapping[value] for value in y_train], dtype=np.int64)
+        y_val_mapped = np.asarray([mapping.get(value, 0) for value in y_val], dtype=np.int64)
+        self.model.set_params(num_class=len(self.class_values_))
+        weights = class_sample_weights(y_train_mapped)
         self.model.fit(
             x_train,
-            y_train,
+            y_train_mapped,
             sample_weight=weights,
-            eval_set=[(x_val, y_val)],
+            eval_set=[(x_val, y_val_mapped)],
             verbose=False,
         )
         return self
 
     def predict_proba(self, features: np.ndarray) -> np.ndarray:
         proba = self.model.predict_proba(features)
-        if proba.shape[1] < len(CLASSES):
-            padded = np.zeros((proba.shape[0], len(CLASSES)), dtype=np.float32)
-            padded[:, : proba.shape[1]] = proba
-            return padded
-        return proba[:, : len(CLASSES)]
+        aligned = np.zeros((proba.shape[0], len(CLASSES)), dtype=np.float32)
+        if self.class_values_ is None:
+            aligned[:, : proba.shape[1]] = proba[:, : len(CLASSES)]
+            return aligned
+        aligned[:, self.class_values_] = proba[:, : len(self.class_values_)]
+        return aligned
 
     def feature_importances(self) -> list[dict]:
         gains = self.model.get_booster().get_score(importance_type="gain")
